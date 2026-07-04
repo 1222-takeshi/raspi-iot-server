@@ -49,8 +49,13 @@ function fmt(v, dec = 1) {
 }
 
 function timeLabel(ts) {
-  const d = new Date(ts);
-  return d.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  // Treat bare ISO strings (no Z or offset) as UTC to match DB storage
+  const normalized = /[Z+]/.test(ts) ? ts : ts.replace(" ", "T") + "Z";
+  const d = new Date(normalized);
+  return d.toLocaleTimeString("ja-JP", {
+    hour: "2-digit", minute: "2-digit", second: "2-digit",
+    timeZone: "Asia/Tokyo",
+  });
 }
 
 function selectedDevice() {
