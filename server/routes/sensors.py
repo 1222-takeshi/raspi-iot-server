@@ -38,12 +38,14 @@ async def post_reading(
     # Broadcast to WebSocket clients
     from main import get_manager
     manager = get_manager()
+    # Force UTC 'Z' suffix so JS new Date() always parses as UTC
+    ts_utc = reading.timestamp.strftime("%Y-%m-%dT%H:%M:%SZ")
     await manager.broadcast({
         "id": reading.id,
         "device_id": reading.device_id,
         "temperature": reading.temperature,
         "humidity": reading.humidity,
-        "timestamp": reading.timestamp.isoformat(),
+        "timestamp": ts_utc,
     })
 
     return reading
@@ -90,7 +92,7 @@ async def get_history(
     db: AsyncSession = Depends(get_db),
 ):
     """Return readings within the last N minutes (default 60, max 1440)."""
-    since = datetime.now(timezone.utc) - timedelta(minutes=minutes)
+    since = datetime.utcnow() - timedelta(minutes=minutes)
     result = await db.execute(
         select(SensorReading)
         .where(
@@ -109,7 +111,7 @@ async def get_stats(
     db: AsyncSession = Depends(get_db),
 ):
     """Return min/max/avg for temperature and humidity over the last N minutes."""
-    since = datetime.now(timezone.utc) - timedelta(minutes=minutes)
+    since = datetime.utcnow() - timedelta(minutes=minutes)
     result = await db.execute(
         select(
             func.min(SensorReading.temperature).label("temp_min"),

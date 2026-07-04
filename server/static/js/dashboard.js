@@ -49,8 +49,8 @@ function fmt(v, dec = 1) {
 }
 
 function timeLabel(ts) {
-  // Treat bare ISO strings (no Z or offset) as UTC to match DB storage
-  const normalized = /[Z+]/.test(ts) ? ts : ts.replace(" ", "T") + "Z";
+  // Treat bare ISO strings (no UTC offset) as UTC to match DB storage
+  const normalized = /Z|[+-]\d{2}:\d{2}$/.test(ts) ? ts : ts.replace(" ", "T") + "Z";
   const d = new Date(normalized);
   return d.toLocaleTimeString("ja-JP", {
     hour: "2-digit", minute: "2-digit", second: "2-digit",

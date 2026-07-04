@@ -5,8 +5,14 @@ from pydantic import BaseModel, Field
 
 class SensorReadingIn(BaseModel):
     """Payload sent by ESP32 via HTTP POST."""
-    device_id: str = Field(..., description="Unique device name, e.g. 'living-room'")
-    temperature: float = Field(..., description="Temperature in Celsius")
+    device_id: str = Field(
+        ...,
+        min_length=1,
+        max_length=64,
+        pattern=r"^[a-zA-Z0-9_-]+$",
+        description="Unique device name, e.g. 'work-room'",
+    )
+    temperature: float = Field(..., ge=-40, le=85, description="Temperature in Celsius")
     humidity: float = Field(..., ge=0, le=100, description="Relative humidity in %")
 
 
