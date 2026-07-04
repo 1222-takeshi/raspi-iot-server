@@ -35,14 +35,21 @@ LATEST=$(curl -sf --max-time 3 "${SERVER}/api/sensors/latest?device_id=${DEVICE_
 if [ -z "$LATEST" ] || [ "$LATEST" = "null" ]; then
   ng "device_id=${DEVICE_ID} のデータがサーバーに存在しません"
 else
-  TS=$(echo "$LATEST" | python3 -c "import sys,json; print(json.load(sys.stdin)['timestamp'])")
-  AGE=$(python3 -c "
+  AGE=$(echo "$LATEST" | python3 -c "
+import sys, json
 from datetime import datetime, timezone
-ts = datetime.fromisoformat('${TS}'.replace('Z','+00:00'))
-if ts.tzinfo is None: ts = ts.replace(tzinfo=timezone.utc)
-age = (datetime.now(timezone.utc) - ts).total_seconds()
-print(int(age))")
-  if [ "$AGE" -lt 90 ]; then
+try:
+    ts_str = json.load(sys.stdin)['timestamp']
+    ts = datetime.fromisoformat(ts_str.replace('Z', '+00:00'))
+    if ts.tzinfo is None:
+        ts = ts.replace(tzinfo=timezone.utc)
+    print(int((datetime.now(timezone.utc) - ts).total_seconds()))
+except Exception:
+    sys.exit(1)
+") || AGE=""
+  if [ -z "$AGE" ]; then
+    ng "timestamp の解析に失敗しました（レスポンス: $LATEST）"
+  elif [ "$AGE" -lt 90 ]; then
     ok "最終受信: ${AGE}秒前 — デバイスは正常に送信中"
   elif [ "$AGE" -lt 600 ]; then
     warn "最終受信: ${AGE}秒前 — 停止した可能性 (通常30秒間隔)"
