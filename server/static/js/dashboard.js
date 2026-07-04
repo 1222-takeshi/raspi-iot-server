@@ -200,7 +200,11 @@ function connectWS() {
     loadStats(Number($("period-select").value));
   };
 
-  ws.onclose = ws.onerror = () => {
+  ws.onerror = (err) => {
+    console.warn("WebSocket error", err);
+  };
+
+  ws.onclose = () => {
     const el = $("ws-status");
     el.textContent = "● 切断中";
     el.className = "badge badge-disconnected";
