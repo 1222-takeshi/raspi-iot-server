@@ -227,12 +227,12 @@ function connectWS() {
 }
 
 /* ── Event listeners ── */
-$("device-select").addEventListener("change", () => {
+$("device-select").addEventListener("change", async () => {
   clearCharts();
   const m = Number($("period-select").value);
-  loadLatest();
-  loadHistory(m);
-  loadStats(m);
+  await loadLatest();
+  await loadHistory(m);
+  await loadStats(m);
 });
 
 $("period-select").addEventListener("change", (e) => {
