@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import SensorReading, get_db
 from schemas import SensorReadingIn, SensorReadingOut, DeviceInfo
+from ws_manager import manager
 
 router = APIRouter(prefix="/api/sensors", tags=["sensors"])
 
@@ -35,9 +36,6 @@ async def post_reading(
     await db.commit()
     await db.refresh(reading)
 
-    # Broadcast to WebSocket clients
-    from main import get_manager
-    manager = get_manager()
     # Force UTC 'Z' suffix so JS new Date() always parses as UTC
     ts_utc = reading.timestamp.strftime("%Y-%m-%dT%H:%M:%SZ")
     await manager.broadcast({
@@ -133,12 +131,12 @@ async def get_stats(
         "temperature": {
             "min": row.temp_min,
             "max": row.temp_max,
-            "avg": round(row.temp_avg, 2) if row.temp_avg else None,
+            "avg": round(row.temp_avg, 2) if row.temp_avg is not None else None,
         },
         "humidity": {
             "min": row.humi_min,
             "max": row.humi_max,
-            "avg": round(row.humi_avg, 2) if row.humi_avg else None,
+            "avg": round(row.humi_avg, 2) if row.humi_avg is not None else None,
         },
         "count": row.count,
     }

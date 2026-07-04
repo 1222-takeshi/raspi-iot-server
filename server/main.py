@@ -8,12 +8,9 @@ ESP32 devices connect via WiFi and POST sensor data to:
     POST /api/sensors/reading
 """
 
-import json
 import logging
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-
-JST = timezone(timedelta(hours=9))
 from pathlib import Path
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -22,41 +19,15 @@ from fastapi.responses import FileResponse
 
 from database import init_db
 from routes.sensors import router as sensors_router
+from ws_manager import manager
+
+JST = timezone(timedelta(hours=9))
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger(__name__)
-
-# ── WebSocket connection manager ──────────────────────────────────────────────
-
-class ConnectionManager:
-    def __init__(self):
-        self._connections: list[WebSocket] = []
-
-    async def connect(self, ws: WebSocket):
-        await ws.accept()
-        self._connections.append(ws)
-        logger.info("WebSocket client connected (%d total)", len(self._connections))
-
-    def disconnect(self, ws: WebSocket):
-        self._connections.remove(ws)
-        logger.info("WebSocket client disconnected (%d total)", len(self._connections))
-
-    async def broadcast(self, data: dict):
-        payload = json.dumps(data, default=str)
-        dead = []
-        for ws in self._connections:
-            try:
-                await ws.send_text(payload)
-            except Exception:
-                dead.append(ws)
-        for ws in dead:
-            self._connections.remove(ws)
-
-
-manager = ConnectionManager()
 
 
 # ── Lifespan ──────────────────────────────────────────────────────────────────
@@ -104,8 +75,3 @@ async def websocket_endpoint(ws: WebSocket):
 @app.get("/health")
 async def health():
     return {"status": "ok", "timestamp": datetime.now(tz=JST).isoformat()}
-
-
-# Expose manager so routes can broadcast new readings
-def get_manager() -> ConnectionManager:
-    return manager
