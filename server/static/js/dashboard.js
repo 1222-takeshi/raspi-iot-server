@@ -118,6 +118,19 @@ async function loadDevices() {
   }
 }
 
+/* ── Load latest reading (shown even when outside selected period) ── */
+async function loadLatest() {
+  const device = selectedDevice();
+  if (!device) return;
+  try {
+    const res = await fetch(`${API_BASE}/latest?device_id=${encodeURIComponent(device)}`);
+    const r = await res.json();
+    if (r) applyReading(r);
+  } catch (e) {
+    console.error("loadLatest failed:", e);
+  }
+}
+
 /* ── Load history from API ── */
 async function loadHistory(minutes) {
   const device = selectedDevice();
@@ -214,11 +227,12 @@ function connectWS() {
 }
 
 /* ── Event listeners ── */
-$("device-select").addEventListener("change", () => {
+$("device-select").addEventListener("change", async () => {
   clearCharts();
   const m = Number($("period-select").value);
-  loadHistory(m);
-  loadStats(m);
+  await loadLatest();
+  await loadHistory(m);
+  await loadStats(m);
 });
 
 $("period-select").addEventListener("change", (e) => {
@@ -234,6 +248,7 @@ setInterval(loadDevices, 30_000);
 (async () => {
   await loadDevices();
   const minutes = Number($("period-select").value);
+  await loadLatest();
   await loadHistory(minutes);
   await loadStats(minutes);
   connectWS();
