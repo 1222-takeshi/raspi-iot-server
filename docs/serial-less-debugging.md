@@ -46,31 +46,33 @@ bash scripts/diagnose-device.sh work-room 192.168.1.208
     └─ ポート 8080 も閉じている → ファームがクラッシュループ。OTA で再書き込み（§3）
 ```
 
-## 3. OTA ファームウェア更新（シリアル不要）
+## 3. OTA ファームウェア更新（シリアル不要・実機実証済み）
+
+デュアルスロット構成: **app0 = ESP-IDF updater 常駐、app1 = wifi-climate 運用**。
+wifi-climate 内でのフラッシュ書き込みは esp-wifi と競合してハングするため、
+書き込みは updater（ESP-IDF が WiFi/フラッシュ共存を正しく処理）が担う。
 
 開発マシン（Mac）の `mcu-hal-sim-rs` リポジトリで:
 
 ```bash
 source ~/export-esp.sh   # xtensa ツールチェーン
 
-WIFI_SSID=TP_Link_Living WIFI_PSK=<psk> \
-RASPI_IP=192.168.1.220 DEVICE_ID=work-room \
-  ./scripts/flash-esp32.sh firmware/original-esp32-wifi-climate --ota <ESP32のIP>
-```
-
-スクリプトが失敗する場合の手動手順:
-
-```bash
+# 1. 新ファームをビルドして OTA イメージを作成
 cd firmware/original-esp32-wifi-climate
-WIFI_SSID=... WIFI_PSK=... RASPI_IP=192.168.1.220 DEVICE_ID=work-room \
-  cargo build --release
-
+WIFI_SSID=TP_Link_Living WIFI_PSK=<psk> \
+RASPI_IP=192.168.1.220 DEVICE_ID=work-room cargo build --release
 espflash save-image --chip esp32 \
   target/xtensa-esp32-none-elf/release/original-esp32-wifi-climate /tmp/fw.bin
 
+# 2. wifi-climate を updater に切り替える（ダブルリブート、~20秒）
+curl -X POST http://<ESP32のIP>:8080/switch
+#    → "switching to updater"
+
+# 3. updater にファームを送信（620KB で 2〜3 分、ストリーミング書き込み）
+sleep 20
 curl -X POST -H "Content-Type: application/octet-stream" \
-  --data-binary @/tmp/fw.bin --max-time 120 http://<ESP32のIP>:8080/ota
-# → "OTA OK" が返れば成功。ESP32 は自動再起動して新ファームで立ち上がる
+  --data-binary @/tmp/fw.bin --max-time 240 http://<ESP32のIP>:8080/ota
+#    → "OTA OK" が返れば成功。自動再起動して新 wifi-climate が立ち上がる
 ```
 
 更新後の確認（Pi 上で）:
@@ -79,9 +81,17 @@ curl -X POST -H "Content-Type: application/octet-stream" \
 bash scripts/diagnose-device.sh work-room   # 90秒以内に受信が再開すればOK
 ```
 
-## 4. シリアルが必要になる唯一のケース
+仕組み: `/switch` は RTC RAM にフラグを書いてリセットし、次回ブート冒頭
+（WiFi 初期化前＝フラッシュ書き込みが安全な唯一の区間）で otadata を
+seq-1 に書き換えて updater スロットを起動する。
 
-**OTA スロットが旧ファーム（WiFi なし）を指して起動した場合**はネットワークに現れないため、USB 接続が必要:
+## 4. シリアルが必要になるケース
+
+通常運用では不要。以下の場合のみ USB 接続:
+
+- **updater 自体を更新するとき**（updater 経由の OTA は反対スロット = app1 に
+  書かれてしまうため、app0 の更新は USB のみ）
+- otadata が壊れて両スロットとも起動しない場合の復旧
 
 ```bash
 # Mac で。ポートを間違えないこと:
@@ -89,12 +99,15 @@ bash scripts/diagnose-device.sh work-room   # 90秒以内に受信が再開す�
 #   CH340  (/dev/cu.usbserial-1130) = ESP32CAM（触らない）
 espflash erase-region --port /dev/cu.usbserial-0001 0xe000 0x2000  # otadata 消去
 espflash reset --port /dev/cu.usbserial-0001
+# → otadata 空のときブートローダは app0 (updater) を起動する。
+#   その後 §3 の手順 3 で wifi-climate を OTA すればよい
 ```
 
-> **実例（2026-07-04）**: 電源を切り替えた際、otadata が WiFi なしの旧スロットを
-> 指したまま起動し、ネットワークから消えた。otadata 消去 → OTA receiver 起動 →
-> wifi-climate を OTA 書き込みで復旧。**両スロットに WiFi + OTA 対応ファームを
-> 入れておけば、以後このケースは発生しない**（現在はその状態）。
+> **経緯（2026-07-05）**: no_std (esp-wifi + esp-storage) でのフラッシュ書き込みは
+> WiFi 稼働中にハングすることが実機検証で確定（1 セクタ目の消去は成功、直後に
+> ロック。poll 戦略に依らず再現）。このため書き込み担当を ESP-IDF ベースの
+> updater (`firmware/original-esp32-ota-updater`) に分離した。
+> `/switch` → updater → OTA → 復帰のフルサイクルをシリアルレスで実証済み。
 
 ## 5. 監視の自動化（任意）
 
