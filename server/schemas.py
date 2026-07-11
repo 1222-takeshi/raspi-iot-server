@@ -1,6 +1,6 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_serializer
 
 
 class SensorReadingIn(BaseModel):
@@ -59,3 +59,13 @@ class CameraEventOut(BaseModel):
     received_at: Optional[datetime]
 
     model_config = {"from_attributes": True}
+
+    @field_serializer("detected_at", "received_at")
+    def _serialize_utc(self, value: Optional[datetime]) -> Optional[str]:
+        # SQLite drops tzinfo; values are stored in UTC, so restore the
+        # marker explicitly or browsers will parse them as local time.
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")

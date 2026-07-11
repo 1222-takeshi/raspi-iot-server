@@ -94,3 +94,17 @@ async def test_rejects_out_of_range_score(client):
     )
 
     assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_detected_at_serializes_as_utc_with_offset(client):
+    """SQLite drops tzinfo on round-trip; without an explicit UTC serializer
+    the API would return a naive string that browsers parse as local time,
+    shifting the dashboard display by the local UTC offset."""
+    await client.post("/api/camera/events", json=PAYLOAD)
+
+    response = await client.get("/api/camera/events")
+
+    detected_at = response.json()[0]["detected_at"]
+    assert detected_at.endswith("Z") or "+00:00" in detected_at
+    assert detected_at.startswith("2026-07-11T12:00:00")
