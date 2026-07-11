@@ -23,6 +23,20 @@ class SensorReading(Base):
     timestamp = Column(DateTime(timezone=True), server_default=func.now(), index=True)
 
 
+class CameraEvent(Base):
+    """Person-detection events pushed by the ESP32-CAM server webhook."""
+
+    __tablename__ = "camera_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    camera_id = Column(String, nullable=False, index=True)
+    event_type = Column(String, nullable=False, default="person_detected")
+    score = Column(Float, nullable=False)
+    snapshot_path = Column(String, nullable=True)
+    detected_at = Column(DateTime(timezone=True), nullable=False, index=True)
+    received_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
 async def init_db():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)

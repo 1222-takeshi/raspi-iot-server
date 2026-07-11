@@ -30,3 +30,32 @@ class DeviceInfo(BaseModel):
     device_id: str
     last_seen: Optional[datetime]
     reading_count: int
+
+
+class CameraEventIn(BaseModel):
+    """Webhook payload sent by server_for_esp32cam on person detection."""
+
+    camera_id: str = Field(
+        ...,
+        min_length=1,
+        max_length=64,
+        pattern=r"^[a-zA-Z0-9_-]+$",
+        description="Camera device ID, e.g. 'esp32cam-01'",
+    )
+    snapshot_relative_path: Optional[str] = Field(
+        None, max_length=512, description="Snapshot path on the camera server"
+    )
+    score: float = Field(..., ge=0.0, le=1.0, description="Detection confidence")
+    detected_at: datetime = Field(..., description="Detection time (ISO 8601)")
+
+
+class CameraEventOut(BaseModel):
+    id: int
+    camera_id: str
+    event_type: str
+    score: float
+    snapshot_path: Optional[str]
+    detected_at: datetime
+    received_at: Optional[datetime]
+
+    model_config = {"from_attributes": True}

@@ -191,6 +191,11 @@ function connectWS() {
 
   ws.onmessage = (ev) => {
     const r = JSON.parse(ev.data);
+    // Camera events have their own shape — don't treat them as sensor readings
+    if (r.type === "camera_event") {
+      prependCameraEvent(r);
+      return;
+    }
     // Update device list if a new device appears
     const select = $("device-select");
     const exists = [...select.options].some((o) => o.value === r.device_id);
@@ -244,6 +249,42 @@ $("period-select").addEventListener("change", (e) => {
 // Refresh device list every 30 s (picks up newly connected ESP32s)
 setInterval(loadDevices, 30_000);
 
+/* ── Camera events (person detection webhooks from server_for_esp32cam) ── */
+const MAX_CAMERA_EVENTS_SHOWN = 20;
+
+function cameraEventLine(e) {
+  const li = document.createElement("li");
+  const when = new Date(e.detected_at).toLocaleString("ja-JP", {
+    timeZone: "Asia/Tokyo",
+    month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit",
+  });
+  li.textContent = `👤 ${when} ${e.camera_id} 人物検知 (score ${Number(e.score).toFixed(2)})`;
+  return li;
+}
+
+function prependCameraEvent(e) {
+  const list = $("camera-events");
+  if (!list) return;
+  list.prepend(cameraEventLine(e));
+  while (list.children.length > MAX_CAMERA_EVENTS_SHOWN) {
+    list.removeChild(list.lastChild);
+  }
+}
+
+async function loadCameraEvents() {
+  const list = $("camera-events");
+  if (!list) return;
+  try {
+    const res = await fetch(`/api/camera/events?limit=${MAX_CAMERA_EVENTS_SHOWN}`);
+    if (!res.ok) return;
+    const events = await res.json();
+    list.replaceChildren(...events.map(cameraEventLine));
+  } catch (err) {
+    console.warn("camera events load failed", err);
+  }
+}
+
 /* ── Init ── */
 (async () => {
   await loadDevices();
@@ -251,5 +292,6 @@ setInterval(loadDevices, 30_000);
   await loadLatest();
   await loadHistory(minutes);
   await loadStats(minutes);
+  await loadCameraEvents();
   connectWS();
 })();

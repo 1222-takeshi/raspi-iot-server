@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 
 from database import init_db
+from routes.camera_events import router as camera_events_router
 from routes.sensors import router as sensors_router
 from ws_manager import manager
 
@@ -49,6 +50,7 @@ app = FastAPI(
 )
 
 app.include_router(sensors_router)
+app.include_router(camera_events_router)
 
 # Serve dashboard static files
 static_dir = Path(__file__).parent / "static"
