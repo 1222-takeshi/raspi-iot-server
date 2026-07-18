@@ -48,10 +48,14 @@ function fmt(v, dec = 1) {
   return v != null ? Number(v).toFixed(dec) : "--";
 }
 
-function timeLabel(ts) {
+function parseTimestamp(ts) {
   // Treat bare ISO strings (no UTC offset) as UTC to match DB storage
   const normalized = /Z|[+-]\d{2}:\d{2}$/.test(ts) ? ts : ts.replace(" ", "T") + "Z";
-  const d = new Date(normalized);
+  return new Date(normalized);
+}
+
+function timeLabel(ts) {
+  const d = parseTimestamp(ts);
   return d.toLocaleTimeString("ja-JP", {
     hour: "2-digit", minute: "2-digit", second: "2-digit",
     timeZone: "Asia/Tokyo",
@@ -60,6 +64,38 @@ function timeLabel(ts) {
 
 function selectedDevice() {
   return $("device-select").value;
+}
+
+/* ── Device online/offline tracking ── */
+// Matches the WARN threshold in scripts/diagnose-device.sh
+const OFFLINE_THRESHOLD_MS = 90 * 1000;
+const deviceLastSeen = {}; // device_id -> Date
+
+function noteDeviceSeen(deviceId, ts) {
+  if (!deviceId || !ts) return;
+  const d = parseTimestamp(ts);
+  const prev = deviceLastSeen[deviceId];
+  if (!prev || d > prev) deviceLastSeen[deviceId] = d;
+}
+
+function updateDeviceStatusBadge() {
+  const badge = $("device-status");
+  if (!badge) return;
+  const device = selectedDevice();
+  const lastSeen = device ? deviceLastSeen[device] : null;
+  if (!device || !lastSeen) {
+    badge.hidden = true;
+    return;
+  }
+  const ageMs = Date.now() - lastSeen.getTime();
+  badge.hidden = false;
+  if (ageMs <= OFFLINE_THRESHOLD_MS) {
+    badge.textContent = "● オンライン";
+    badge.className = "badge badge-online";
+  } else {
+    badge.textContent = "● オフライン";
+    badge.className = "badge badge-offline";
+  }
 }
 
 /* ── Update UI with a reading ── */
@@ -103,6 +139,7 @@ async function loadDevices() {
       opt.value = d.device_id;
       opt.textContent = d.device_id;
       select.appendChild(opt);
+      noteDeviceSeen(d.device_id, d.last_seen);
     }
 
     // Restore selection or pick first device
@@ -111,6 +148,7 @@ async function loadDevices() {
     } else if (devices.length > 0) {
       select.value = devices[0].device_id;
     }
+    updateDeviceStatusBadge();
     return select.value;
   } catch (e) {
     console.error("loadDevices failed:", e);
@@ -125,7 +163,11 @@ async function loadLatest() {
   try {
     const res = await fetch(`${API_BASE}/latest?device_id=${encodeURIComponent(device)}`);
     const r = await res.json();
-    if (r) applyReading(r);
+    if (r) {
+      applyReading(r);
+      noteDeviceSeen(device, r.timestamp);
+      updateDeviceStatusBadge();
+    }
   } catch (e) {
     console.error("loadLatest failed:", e);
   }
@@ -228,13 +270,19 @@ function connectWS() {
       if (!select.value) select.value = r.device_id;
     }
 
+    noteDeviceSeen(r.device_id, r.timestamp);
+
     // Only update charts for the currently selected device
-    if (r.device_id !== selectedDevice()) return;
+    if (r.device_id !== selectedDevice()) {
+      updateDeviceStatusBadge();
+      return;
+    }
 
     const lbl = timeLabel(r.timestamp);
     applyReading(r);
     pushPoint(tempChart, lbl, r.temperature);
     pushPoint(humiChart, lbl, r.humidity);
+    updateDeviceStatusBadge();
     loadStats(Number($("period-select").value));
   };
 
@@ -254,6 +302,7 @@ function connectWS() {
 /* ── Event listeners ── */
 $("device-select").addEventListener("change", async () => {
   clearCharts();
+  updateDeviceStatusBadge();
   const m = Number($("period-select").value);
   await loadLatest();
   await loadHistory(m);
@@ -268,6 +317,10 @@ $("period-select").addEventListener("change", (e) => {
 
 // Refresh device list every 30 s (picks up newly connected ESP32s)
 setInterval(loadDevices, 30_000);
+
+// Re-evaluate the online/offline badge every 5 s even with no new events,
+// so a device that simply stops sending is reflected without a page reload
+setInterval(updateDeviceStatusBadge, 5_000);
 
 /* ── Camera events (person detection webhooks from server_for_esp32cam) ── */
 const MAX_CAMERA_EVENTS_SHOWN = 20;
@@ -310,6 +363,7 @@ async function loadCameraEvents() {
   await loadDevices();
   const minutes = Number($("period-select").value);
   await loadLatest();
+  updateDeviceStatusBadge();
   await loadHistory(minutes);
   await loadStats(minutes);
   await loadCameraEvents();
