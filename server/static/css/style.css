@@ -60,6 +60,10 @@ header h1 { font-size: 1.2rem; font-weight: 700; }
 .badge-connected    { color: var(--accent-green); border-color: var(--accent-green); }
 .badge-disconnected { color: #ef4444; border-color: #ef4444; }
 
+.badge-online  { color: var(--accent-green); border-color: var(--accent-green); }
+.badge-offline { color: #ef4444; border-color: #ef4444; }
+.badge-unknown { color: var(--text-muted); border-color: var(--border); }
+
 /* ── Main ── */
 main { max-width: 1100px; margin: 0 auto; padding: 1.5rem; }
 
