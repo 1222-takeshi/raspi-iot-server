@@ -157,6 +157,14 @@ async function loadHistory(minutes) {
   }
 }
 
+/* ── Format a minute count as a human-readable Japanese duration ── */
+function fmtDuration(minutes) {
+  if (minutes < 60) return `${minutes}分`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest === 0 ? `${hours}時間` : `${hours}時間${rest}分`;
+}
+
 /* ── Load stats from API ── */
 async function loadStats(minutes) {
   const device = selectedDevice();
@@ -170,6 +178,18 @@ async function loadStats(minutes) {
     $("stat-humi-min").textContent = fmt(s.humidity.min) + " %";
     $("stat-humi-avg").textContent = fmt(s.humidity.avg) + " %";
     $("stat-humi-max").textContent = fmt(s.humidity.max) + " %";
+
+    // 選択期間より実データの方が短い場合、その旨を注記する
+    const notice = $("stats-coverage-notice");
+    if (notice) {
+      const coverage = s.coverage_minutes;
+      if (typeof coverage === "number" && coverage < minutes && s.count > 0) {
+        notice.textContent = `⚠ 実際のデータは直近${fmtDuration(coverage)}のみです`;
+        notice.hidden = false;
+      } else {
+        notice.hidden = true;
+      }
+    }
   } catch (e) {
     console.error("loadStats failed:", e);
   }

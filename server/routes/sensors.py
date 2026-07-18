@@ -109,7 +109,8 @@ async def get_stats(
     db: AsyncSession = Depends(get_db),
 ):
     """Return min/max/avg for temperature and humidity over the last N minutes."""
-    since = datetime.utcnow() - timedelta(minutes=minutes)
+    now = datetime.utcnow()
+    since = now - timedelta(minutes=minutes)
     result = await db.execute(
         select(
             func.min(SensorReading.temperature).label("temp_min"),
@@ -119,15 +120,25 @@ async def get_stats(
             func.max(SensorReading.humidity).label("humi_max"),
             func.avg(SensorReading.humidity).label("humi_avg"),
             func.count(SensorReading.id).label("count"),
+            func.min(SensorReading.timestamp).label("oldest"),
         ).where(
             SensorReading.device_id == device_id,
             SensorReading.timestamp >= since,
         )
     )
     row = result.one()
+
+    # 選択期間より実データの方が短い場合に、フロント側で注記を出せるように
+    # 実際にカバーしている分数を返す（データなしなら 0）
+    coverage_minutes = 0
+    if row.oldest is not None:
+        elapsed = (now - row.oldest).total_seconds() / 60
+        coverage_minutes = min(minutes, round(elapsed))
+
     return {
         "device_id": device_id,
         "period_minutes": minutes,
+        "coverage_minutes": coverage_minutes,
         "temperature": {
             "min": row.temp_min,
             "max": row.temp_max,
