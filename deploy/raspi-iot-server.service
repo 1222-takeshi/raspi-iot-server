@@ -12,6 +12,7 @@ Restart=on-failure
 RestartSec=5
 StandardOutput=journal
 StandardError=journal
+SyslogIdentifier=raspi-iot-server
 
 # Allow access to USB serial devices
 SupplementaryGroups=dialout

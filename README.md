@@ -71,3 +71,35 @@ sudo systemctl start raspi-iot-server
 # http://raspi-server.local:8000
 ```
 
+### systemd移行とログ保持
+
+受信サービスの標準出力・標準エラーはjournaldへ集約します。永続journalを有効にし、セットアップ時にホスト全体のjournalへ次の上限を設定します。
+
+- 永続journal: 200 MBまで
+- `/run`上の一時journal: 50 MBまで
+- 空き容量: 1 GBを確保
+- 保持期間: 14日
+
+既存環境で `setsid/nohup` による受信プロセスを運用している場合は、リポジトリ更新後に次のスクリプトでsystemdへ切り替えます。スクリプトは対象リポジトリのuvicornプロセスだけを停止し、ポート8000の非対象プロセスを検出した場合は停止せず中断します。systemd起動またはhealth確認に失敗した場合は、切替前に動作していたlegacyプロセスを復旧します。
+
+```bash
+sudo bash deploy/migrate-to-systemd.sh --dry-run
+sudo bash deploy/migrate-to-systemd.sh
+sudo systemctl is-active raspi-iot-server
+curl -fsS http://127.0.0.1:8000/health
+sudo journalctl -u raspi-iot-server -n 50 --no-pager
+```
+
+切り替え後は `/tmp/iot-server.log` へ新たに書き込みません。旧ログは確認・退避後、不要になった時点で管理者が削除してください。journalの使用量は次で確認できます。
+
+```bash
+journalctl --disk-usage
+```
+
+切り替えに失敗してlegacy復旧も失敗した場合は、まず `sudo journalctl -u raspi-iot-server -n 100 --no-pager` で原因を確認し、次のコマンドでサービスとポートを確認します。受信機能とSQLiteを確認したうえでのみ追加の復旧操作を行ってください。
+
+```bash
+sudo systemctl status raspi-iot-server
+sudo ss -ltnp 'sport = :8000'
+curl -fsS http://127.0.0.1:8000/health
+```
