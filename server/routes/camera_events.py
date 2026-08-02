@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
 
-from database import CameraEvent, get_db
+from database import CameraEvent, get_db, make_idempotency_key
 from schemas import CameraEventIn, CameraEventOut
 from ws_manager import manager
 
@@ -22,7 +22,7 @@ def _idempotency_key(payload: CameraEventIn) -> Optional[str]:
     """
     if not payload.snapshot_relative_path:
         return None
-    return f"{payload.camera_id}:{payload.snapshot_relative_path}"
+    return make_idempotency_key(payload.camera_id, payload.snapshot_relative_path)
 
 
 # ── Ingest ────────────────────────────────────────────────────────────────────
