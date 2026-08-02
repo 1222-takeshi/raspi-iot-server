@@ -9,8 +9,10 @@ person is detected:
      "detected_at": "2026-07-11T12:00:00+00:00"}
 """
 
+import asyncio
 import sys
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 import pytest
 import pytest_asyncio
@@ -20,7 +22,7 @@ from sqlalchemy.orm import sessionmaker
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from database import Base, get_db  # noqa: E402
+from database import Base, get_db, migrate_schema  # noqa: E402
 from main import app  # noqa: E402
 
 PAYLOAD = {
@@ -32,10 +34,11 @@ PAYLOAD = {
 
 
 @pytest_asyncio.fixture()
-async def client():
-    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+async def client(tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'iot.db'}")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(migrate_schema)
     session_factory = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
     async def override_get_db():
@@ -63,11 +66,89 @@ async def test_post_camera_event_stores_and_returns_event(client):
 
 
 @pytest.mark.asyncio
+async def test_duplicate_camera_event_returns_existing_event_without_broadcast(client):
+    with patch("routes.camera_events.manager.broadcast", new_callable=AsyncMock) as broadcast:
+        first = await client.post("/api/camera/events", json=PAYLOAD)
+        duplicate = await client.post(
+            "/api/camera/events",
+            json={**PAYLOAD, "score": 0.5},
+        )
+
+    assert first.status_code == 201
+    assert duplicate.status_code == 200
+    assert duplicate.json()["id"] == first.json()["id"]
+    assert duplicate.json()["score"] == first.json()["score"]
+    assert broadcast.await_count == 1
+
+    response = await client.get("/api/camera/events")
+    assert len(response.json()) == 1
+
+
+@pytest.mark.asyncio
+async def test_concurrent_duplicate_camera_events_are_stored_once(client):
+    commit_release = asyncio.Event()
+    commit_calls = 0
+    original_commit = AsyncSession.commit
+
+    async def coordinated_commit(session):
+        nonlocal commit_calls
+        commit_calls += 1
+        if commit_calls == 2:
+            commit_release.set()
+        await asyncio.wait_for(commit_release.wait(), timeout=5)
+        return await original_commit(session)
+
+    with patch("routes.camera_events.manager.broadcast", new_callable=AsyncMock) as broadcast:
+        with patch("sqlalchemy.ext.asyncio.AsyncSession.commit", new=coordinated_commit):
+            responses = await asyncio.wait_for(
+                asyncio.gather(
+                    client.post("/api/camera/events", json=PAYLOAD),
+                    client.post("/api/camera/events", json={**PAYLOAD, "score": 0.5}),
+                ),
+                timeout=5,
+            )
+
+    assert sorted(response.status_code for response in responses) == [200, 201]
+    assert len((await client.get("/api/camera/events")).json()) == 1
+    assert broadcast.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_empty_snapshot_path_remains_supported_without_deduplication(client):
+    payload = {**PAYLOAD, "snapshot_relative_path": ""}
+
+    first = await client.post("/api/camera/events", json=payload)
+    second = await client.post("/api/camera/events", json=payload)
+
+    assert first.status_code == 201
+    assert second.status_code == 201
+    assert len((await client.get("/api/camera/events")).json()) == 2
+
+
+@pytest.mark.asyncio
+async def test_broadcast_failure_does_not_turn_stored_event_into_retryable_error(client):
+    with patch(
+        "routes.camera_events.manager.broadcast",
+        new_callable=AsyncMock,
+        side_effect=RuntimeError("dashboard unavailable"),
+    ):
+        response = await client.post("/api/camera/events", json=PAYLOAD)
+
+    assert response.status_code == 201
+    assert len((await client.get("/api/camera/events")).json()) == 1
+
+
+@pytest.mark.asyncio
 async def test_camera_events_listed_newest_first(client):
     await client.post("/api/camera/events", json=PAYLOAD)
     await client.post(
         "/api/camera/events",
-        json={**PAYLOAD, "detected_at": "2026-07-11T13:00:00+00:00", "score": 0.5},
+        json={
+            **PAYLOAD,
+            "snapshot_relative_path": "esp32cam-01/images/image_y.jpg",
+            "detected_at": "2026-07-11T13:00:00+00:00",
+            "score": 0.5,
+        },
     )
 
     response = await client.get("/api/camera/events")
