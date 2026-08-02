@@ -48,6 +48,8 @@ raspi-iot-server/
 `POST /api/camera/events` は、`server_for_esp32cam` からの人物検知イベントを受信します。
 `camera_id` と `snapshot_relative_path` の組み合わせを冪等キーとして保存するため、同じ画像の再送は既存イベントをHTTP 200で返し、DB登録とWebSocket通知を重複実行しません。初回登録はHTTP 201です。
 
+起動時には既存のカメラ検知イベントにも冪等キーをバックフィルします。同一画像の過去重複レコードは削除せず、最初に登録されたレコードだけを再送判定の対象にします。
+
 旧送信元などで `snapshot_relative_path` を省略または空文字にしたリクエストは後方互換のため受け付けますが、イベントを一意に識別できないため重複排除されません。DB登録後のWebSocket通知はbest-effortであり、失敗時はログに記録してHTTP成功を返します。dashboardは必要に応じてGET APIで再取得してください。
 
 ## ESP32 側の設定
