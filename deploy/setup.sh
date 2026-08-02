@@ -50,7 +50,7 @@ sed "s|/home/ubuntu/raspi-iot-server|$ESCAPED_DIR|g; s|User=ubuntu|User=$(whoami
 JOURNALD_DIR="/etc/systemd/journald.conf.d"
 sudo install -d -m 0755 "$JOURNALD_DIR"
 sudo install -m 0644 "$REPO_DIR/deploy/raspi-iot-server-journald.conf" \
-  "$JOURNALD_DIR/99-raspi-iot-server.conf"
+  "$JOURNALD_DIR/zzz-raspi-iot-server.conf"
 sudo install -d -m 2755 -o root -g systemd-journal /var/log/journal
 sudo systemd-tmpfiles --create --prefix=/var/log/journal
 

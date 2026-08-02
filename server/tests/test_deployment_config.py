@@ -29,8 +29,8 @@ def test_migration_script_has_dry_run_and_fail_fast_mode():
 
     assert "set -euo pipefail" in script
     assert '== "--dry-run"' in script
-    assert "99-raspi-iot-server.conf" in script
-    assert "99-raspi-iot-server.conf" in setup
+    assert "zzz-raspi-iot-server.conf" in script
+    assert "zzz-raspi-iot-server.conf" in setup
     assert "capture_legacy_state" in script
     assert "LEGACY_ENV_FILE" in script
     assert "env -i" in script
