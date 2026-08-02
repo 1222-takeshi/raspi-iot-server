@@ -40,12 +40,22 @@ fi
 # ── 4. systemd service ───────────────────────────────────────────────────────
 echo "==> Installing systemd service..."
 # Substitute actual repo path into service file
-ESCAPED_DIR=$(echo "$REPO_DIR" | sed 's/[\/&]/\\&/g')
-sed "s|/home/ubuntu/raspi-iot-server|$REPO_DIR|g; s|User=ubuntu|User=$(whoami)|g" \
+ESCAPED_DIR=$(printf '%s' "$REPO_DIR" | sed 's/[\/&]/\\&/g')
+sed "s|/home/ubuntu/raspi-iot-server|$ESCAPED_DIR|g; s|User=ubuntu|User=$(whoami)|g" \
   "$REPO_DIR/deploy/raspi-iot-server.service" \
   | sudo tee "/etc/systemd/system/$SERVICE_NAME.service" > /dev/null
 
+# Keep the host journal bounded. This policy also covers raspi-iot-server's
+# stdout/stderr because the service writes both streams to journald.
+JOURNALD_DIR="/etc/systemd/journald.conf.d"
+sudo install -d -m 0755 "$JOURNALD_DIR"
+sudo install -m 0644 "$REPO_DIR/deploy/raspi-iot-server-journald.conf" \
+  "$JOURNALD_DIR/99-raspi-iot-server.conf"
+sudo install -d -m 2755 -o root -g systemd-journal /var/log/journal
+sudo systemd-tmpfiles --create --prefix=/var/log/journal
+
 sudo systemctl daemon-reload
+sudo systemctl restart systemd-journald
 sudo systemctl enable "$SERVICE_NAME"
 echo "==> Service installed and enabled"
 
@@ -56,6 +66,7 @@ echo ""
 echo "Start the server:   sudo systemctl start $SERVICE_NAME"
 echo "Check status:       sudo systemctl status $SERVICE_NAME"
 echo "View logs:          sudo journalctl -u $SERVICE_NAME -f"
+echo "Migrate a legacy nohup process: sudo bash deploy/migrate-to-systemd.sh"
 echo "Dashboard:          http://$(hostname).local:8000"
 echo ""
 echo "⚠️  If you were just added to the dialout group, please log out and back in."
