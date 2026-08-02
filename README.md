@@ -80,6 +80,8 @@ sudo systemctl start raspi-iot-server
 - 空き容量: 1 GBを確保
 - 保持期間: 14日
 
+設定ファイルは `/etc/systemd/journald.conf.d/zzz-raspi-iot-server.conf` に配置します。systemdの辞書順で既存の `size.conf` より後に適用し、単一値の上限設定を確実に有効化するためです。
+
 既存環境で `setsid/nohup` による受信プロセスを運用している場合は、リポジトリ更新後に次のスクリプトでsystemdへ切り替えます。スクリプトは対象リポジトリのuvicornプロセスだけを停止し、ポート8000の非対象プロセスを検出した場合は停止せず中断します。systemd起動またはhealth確認に失敗した場合は、切替前に動作していたlegacyプロセスを復旧します。
 
 ```bash
